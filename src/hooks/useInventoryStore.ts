@@ -11,6 +11,8 @@ import {
   type UserProfile,
   getSubTotal,
 } from "@/lib/types";
+import type { BootstrapData } from "@/db/queries";
+import type { SessionPatchOp } from "@/app/api/sessions/[id]/route";
 import { createId, formatShortDate, getTransferTypeLabel } from "@/lib/utils";
 
 const SESSIONS_STORAGE_KEY = "stockflow_sessions_v1";
@@ -145,24 +147,51 @@ function createStarterSessions(): TransferSession[] {
 
 let cloudSeedInFlight = false;
 
-export function useInventoryStore() {
-  const [sessions, setSessions] = useState<TransferSession[]>([]);
-  const [activeSessionId, setActiveSessionId] = useState<string | null>(null);
-  const [profile, setProfile] = useState<UserProfile>(DEFAULT_PROFILE);
-  const [dbMode, setDbMode] = useState<DbMode>("local");
+function writeLocalSessions(sessions: TransferSession[]) {
+  try {
+    localStorage.setItem(SESSIONS_STORAGE_KEY, JSON.stringify(sessions));
+  } catch {
+    // Ignore storage quota errors
+  }
+}
+
+export function useInventoryStore(initialData?: BootstrapData) {
+  const hasServerNeonData =
+    initialData?.mode === "neon" && Array.isArray(initialData.sessions);
+
+  const [sessions, setSessions] = useState<TransferSession[]>(() =>
+    hasServerNeonData ? initialData.sessions! : []
+  );
+  const [activeSessionId, setActiveSessionId] = useState<string | null>(() =>
+    hasServerNeonData ? initialData.sessions![0]?.id ?? null : null
+  );
+  const [profile, setProfile] = useState<UserProfile>(() =>
+    initialData?.profile ? { ...DEFAULT_PROFILE, ...initialData.profile } : DEFAULT_PROFILE
+  );
+  const [dbMode, setDbMode] = useState<DbMode>(() => initialData?.mode ?? "local");
   const [saveState, setSaveState] = useState<SaveState>("saved");
-  const [lastSavedAt, setLastSavedAt] = useState<string>(new Date().toISOString());
-  const [hydrated, setHydrated] = useState(false);
+  const [lastSavedAt, setLastSavedAt] = useState<string>(() => new Date().toISOString());
+  const [hydrated, setHydrated] = useState<boolean>(() =>
+    Boolean(hasServerNeonData && initialData.sessions!.length > 0)
+  );
 
-  const syncTimersRef = useRef<Map<string, ReturnType<typeof setTimeout>>>(new Map());
-  const inFlightSyncRef = useRef<Set<string>>(new Set());
-  const queuedSyncRef = useRef<Map<string, TransferSession>>(new Map());
+  // Refs for instant zero-lag mutations without side effects inside React state updaters
+  const sessionsRef = useRef<TransferSession[]>(sessions);
+  const profileRef = useRef<UserProfile>(profile);
+  const dbModeRef = useRef<DbMode>(dbMode);
+  const activeWritesRef = useRef(0);
+  const slowIndicatorTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const lastDbActivityRef = useRef<number>(Date.now());
+
+  // Per-key micro-coalescing queues (e.g. qty:<itemId>, sub:<subId>, meta:<sessionId>)
+  const debounceTimersRef = useRef<Map<string, ReturnType<typeof setTimeout>>>(new Map());
+  const inFlightKeysRef = useRef<Set<string>>(new Set());
+  const pendingPayloadRef = useRef<Map<string, () => Promise<void>>>(new Map());
   const profileTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const dbModeRef = useRef<DbMode>("local");
 
-  useEffect(() => {
-    dbModeRef.current = dbMode;
-  }, [dbMode]);
+  sessionsRef.current = sessions;
+  profileRef.current = profile;
+  dbModeRef.current = dbMode;
 
   // Apply theme to document element
   useEffect(() => {
@@ -189,37 +218,225 @@ export function useInventoryStore() {
     }
   }, [profile.theme]);
 
-  // Initial hydration: instant local load + check Neon cloud DB
+  // Proactive Neon warmup when user returns after tab idle (> 4 min, before Neon 5-min sleep)
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+
+    const warmIfIdle = () => {
+      if (dbModeRef.current !== "neon") return;
+      if (document.visibilityState === "hidden") return;
+      if (Date.now() - lastDbActivityRef.current > 4 * 60 * 1000) {
+        lastDbActivityRef.current = Date.now();
+        void fetch("/api/health?warm=1", { cache: "no-store" }).catch(() => {});
+      }
+    };
+
+    document.addEventListener("visibilitychange", warmIfIdle);
+    window.addEventListener("focus", warmIfIdle);
+    return () => {
+      document.removeEventListener("visibilitychange", warmIfIdle);
+      window.removeEventListener("focus", warmIfIdle);
+    };
+  }, []);
+
+  // Track in-flight cloud writes with calm non-flickery status
+  const trackWrite = useCallback(async (work: () => Promise<void>) => {
+    activeWritesRef.current += 1;
+    lastDbActivityRef.current = Date.now();
+
+    // Only surface "Saving…" if cloud sync takes > 350ms so normal taps feel completely instant
+    if (!slowIndicatorTimerRef.current) {
+      slowIndicatorTimerRef.current = setTimeout(() => {
+        slowIndicatorTimerRef.current = null;
+        if (activeWritesRef.current > 0) {
+          setSaveState("saving");
+        }
+      }, 350);
+    }
+
+    try {
+      await work();
+      lastDbActivityRef.current = Date.now();
+      setLastSavedAt(new Date().toISOString());
+    } catch {
+      setSaveState("error");
+      return;
+    } finally {
+      activeWritesRef.current = Math.max(0, activeWritesRef.current - 1);
+      if (activeWritesRef.current === 0) {
+        if (slowIndicatorTimerRef.current) {
+          clearTimeout(slowIndicatorTimerRef.current);
+          slowIndicatorTimerRef.current = null;
+        }
+        setSaveState("saved");
+      }
+    }
+  }, []);
+
+  const executeKeyedWrite = useCallback(
+    async (key: string, runner: () => Promise<void>) => {
+      if (inFlightKeysRef.current.has(key)) {
+        pendingPayloadRef.current.set(key, runner);
+        return;
+      }
+
+      inFlightKeysRef.current.add(key);
+      try {
+        await trackWrite(runner);
+      } finally {
+        inFlightKeysRef.current.delete(key);
+      }
+
+      const nextRunner = pendingPayloadRef.current.get(key);
+      if (nextRunner) {
+        pendingPayloadRef.current.delete(key);
+        void executeKeyedWrite(key, nextRunner);
+      }
+    },
+    [trackWrite]
+  );
+
+  const dispatchPatch = useCallback(
+    (sessionId: string, body: SessionPatchOp, coalesceKey?: string, delayMs = 0) => {
+      if (dbModeRef.current !== "neon") return;
+
+      const runner = async () => {
+        const res = await fetch(`/api/sessions/${encodeURIComponent(sessionId)}`, {
+          method: "PATCH",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(body),
+          keepalive: true,
+        });
+        if (!res.ok) throw new Error("Patch failed");
+      };
+
+      const key = coalesceKey ?? `op:${sessionId}:${Date.now()}:${Math.random()}`;
+      const existingTimer = debounceTimersRef.current.get(key);
+      if (existingTimer) clearTimeout(existingTimer);
+
+      if (delayMs <= 0) {
+        debounceTimersRef.current.delete(key);
+        void executeKeyedWrite(key, runner);
+      } else {
+        const timer = setTimeout(() => {
+          debounceTimersRef.current.delete(key);
+          void executeKeyedWrite(key, runner);
+        }, delayMs);
+        debounceTimersRef.current.set(key, timer);
+      }
+    },
+    [executeKeyedWrite]
+  );
+
+  const dispatchFullUpsert = useCallback(
+    (session: TransferSession) => {
+      if (dbModeRef.current !== "neon") return;
+      const key = `full:${session.id}`;
+      void executeKeyedWrite(key, async () => {
+        const res = await fetch(`/api/sessions/${encodeURIComponent(session.id)}`, {
+          method: "PUT",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(session),
+          keepalive: true,
+        });
+        if (!res.ok) throw new Error("Upsert failed");
+      });
+    },
+    [executeKeyedWrite]
+  );
+
+  // Initial client reconciliation (zero fetch if SSR already delivered Neon data!)
   useEffect(() => {
     let cancelled = false;
 
-    const loadInitial = async () => {
-      // 1. Load local cache immediately so UI renders with zero flash
+    const syncLocalAndInitial = async () => {
+      let savedActiveId: string | null = null;
+      try {
+        savedActiveId = localStorage.getItem(ACTIVE_SESSION_KEY);
+      } catch {
+        // Ignore
+      }
+
+      // Case A: Server Component already hydrated live Neon data -> 0ms load, zero extra fetch!
+      if (hasServerNeonData && initialData?.sessions) {
+        if (initialData.sessions.length > 0) {
+          if (savedActiveId && initialData.sessions.some((s) => s.id === savedActiveId)) {
+            setActiveSessionId(savedActiveId);
+          }
+          writeLocalSessions(initialData.sessions);
+          if (initialData.profile) {
+            try {
+              localStorage.setItem(PROFILE_STORAGE_KEY, JSON.stringify(initialData.profile));
+            } catch {
+              // Ignore
+            }
+          }
+          setHydrated(true);
+          return;
+        }
+
+        // Neon is connected but empty -> check if first-ever load to seed starter sessions once
+        let localSessions: TransferSession[] | null = null;
+        try {
+          const raw = localStorage.getItem(SESSIONS_STORAGE_KEY);
+          if (raw) {
+            const parsed = JSON.parse(raw) as TransferSession[];
+            if (Array.isArray(parsed)) localSessions = parsed;
+          }
+        } catch {
+          // Ignore
+        }
+
+        const starter = localSessions !== null ? localSessions : createStarterSessions();
+        if (!cancelled) {
+          sessionsRef.current = starter;
+          setSessions(starter);
+          setActiveSessionId(starter[0]?.id ?? null);
+          setHydrated(true);
+          writeLocalSessions(starter);
+        }
+
+        if (starter.length > 0 && !cloudSeedInFlight) {
+          cloudSeedInFlight = true;
+          try {
+            await Promise.all(
+              starter.map((ses) =>
+                fetch(`/api/sessions/${encodeURIComponent(ses.id)}`, {
+                  method: "PUT",
+                  headers: { "Content-Type": "application/json" },
+                  body: JSON.stringify(ses),
+                })
+              )
+            );
+          } finally {
+            cloudSeedInFlight = false;
+          }
+        }
+        return;
+      }
+
+      // Case B: Local mode (or SSR fallback) -> hydrate instantly from localStorage
       let localSessions: TransferSession[] | null = null;
       let localProfile: UserProfile | null = null;
-      let savedActiveId: string | null = null;
-
       try {
         const rawSessions = localStorage.getItem(SESSIONS_STORAGE_KEY);
         if (rawSessions) {
           const parsed = JSON.parse(rawSessions) as TransferSession[];
-          if (Array.isArray(parsed)) {
-            localSessions = parsed;
-          }
+          if (Array.isArray(parsed)) localSessions = parsed;
         }
         const rawProfile = localStorage.getItem(PROFILE_STORAGE_KEY);
         if (rawProfile) {
           localProfile = { ...DEFAULT_PROFILE, ...JSON.parse(rawProfile) };
         }
-        savedActiveId = localStorage.getItem(ACTIVE_SESSION_KEY);
       } catch {
-        // Ignore storage read errors
+        // Ignore
       }
 
       const initialSessions = localSessions !== null ? localSessions : createStarterSessions();
       const initialProfile = localProfile ?? DEFAULT_PROFILE;
 
       if (!cancelled) {
+        sessionsRef.current = initialSessions;
         setSessions(initialSessions);
         setProfile(initialProfile);
         setActiveSessionId(
@@ -229,73 +446,15 @@ export function useInventoryStore() {
         );
         setHydrated(true);
       }
-
-      // 2. Single fast round-trip to /api/bootstrap (returns sessions + profile in 1 SQL query)
-      try {
-        const res = await fetch("/api/bootstrap", { cache: "no-store" });
-        if (cancelled || !res.ok) return;
-
-        const data = (await res.json()) as {
-          mode: DbMode;
-          sessions: TransferSession[] | null;
-          profile: UserProfile | null;
-        };
-
-        setDbMode(data.mode);
-
-        if (data.mode === "neon" && Array.isArray(data.sessions)) {
-          if (data.sessions.length > 0) {
-            setSessions(data.sessions);
-            setActiveSessionId((curr) =>
-              curr && data.sessions!.some((s) => s.id === curr)
-                ? curr
-                : data.sessions![0].id
-            );
-            localStorage.setItem(SESSIONS_STORAGE_KEY, JSON.stringify(data.sessions));
-          } else if (initialSessions.length > 0 && !cloudSeedInFlight) {
-            // Seed newly connected empty Neon DB once with deterministic IDs
-            cloudSeedInFlight = true;
-            try {
-              await Promise.all(
-                initialSessions.map((ses) =>
-                  fetch(`/api/sessions/${encodeURIComponent(ses.id)}`, {
-                    method: "PUT",
-                    headers: { "Content-Type": "application/json" },
-                    body: JSON.stringify(ses),
-                  })
-                )
-              );
-            } finally {
-              cloudSeedInFlight = false;
-            }
-          }
-        }
-
-        if (data.mode === "neon" && data.profile) {
-          setProfile(data.profile);
-          localStorage.setItem(PROFILE_STORAGE_KEY, JSON.stringify(data.profile));
-        }
-      } catch {
-        // Stay gracefully in local mode
-      }
     };
 
-    loadInitial();
+    syncLocalAndInitial();
     return () => {
       cancelled = true;
     };
-  }, []);
+  }, [hasServerNeonData, initialData]);
 
-  // Persist local cache whenever sessions change
-  useEffect(() => {
-    if (!hydrated) return;
-    try {
-      localStorage.setItem(SESSIONS_STORAGE_KEY, JSON.stringify(sessions));
-    } catch {
-      // Ignore quota errors
-    }
-  }, [sessions, hydrated]);
-
+  // Persist active session tab selection
   useEffect(() => {
     if (!hydrated || !activeSessionId) return;
     try {
@@ -305,91 +464,19 @@ export function useInventoryStore() {
     }
   }, [activeSessionId, hydrated]);
 
-  const flushSessionToNeon = useCallback(async (session: TransferSession) => {
-    const id = session.id;
-    if (inFlightSyncRef.current.has(id)) {
-      queuedSyncRef.current.set(id, session);
-      return;
-    }
-
-    inFlightSyncRef.current.add(id);
-    try {
-      const res = await fetch(`/api/sessions/${encodeURIComponent(id)}`, {
-        method: "PUT",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(session),
-        keepalive: true,
-      });
-      if (!res.ok) throw new Error("Sync failed");
-      setLastSavedAt(new Date().toISOString());
-    } catch {
-      setSaveState("error");
-      return;
-    } finally {
-      inFlightSyncRef.current.delete(id);
-    }
-
-    const nextQueued = queuedSyncRef.current.get(id);
-    if (nextQueued) {
-      queuedSyncRef.current.delete(id);
-      void flushSessionToNeon(nextQueued);
-    } else if (inFlightSyncRef.current.size === 0 && syncTimersRef.current.size === 0) {
-      setSaveState("saved");
-    }
+  // Helper to commit a session state update synchronously + mirror to localStorage
+  const commitSessions = useCallback((next: TransferSession[]) => {
+    sessionsRef.current = next;
+    setSessions(next);
+    writeLocalSessions(next);
   }, []);
-
-  const scheduleSessionSync = useCallback(
-    (session: TransferSession) => {
-      const nowIso = new Date().toISOString();
-      setSaveState("saving");
-
-      const existing = syncTimersRef.current.get(session.id);
-      if (existing) clearTimeout(existing);
-
-      const timer = setTimeout(() => {
-        syncTimersRef.current.delete(session.id);
-
-        if (dbModeRef.current === "neon") {
-          void flushSessionToNeon(session);
-        } else {
-          setSaveState("saved");
-          setLastSavedAt(nowIso);
-        }
-      }, dbModeRef.current === "neon" ? 120 : 90);
-
-      syncTimersRef.current.set(session.id, timer);
-    },
-    [flushSessionToNeon]
-  );
-
-  const mutateSession = useCallback(
-    (sessionId: string, updater: (session: TransferSession) => TransferSession) => {
-      setSessions((prev) => {
-        let updatedSession: TransferSession | null = null;
-        const next = prev.map((ses) => {
-          if (ses.id !== sessionId) return ses;
-          updatedSession = {
-            ...updater(ses),
-            updatedAt: new Date().toISOString(),
-          };
-          return updatedSession;
-        });
-        if (updatedSession) {
-          scheduleSessionSync(updatedSession);
-        }
-        return next;
-      });
-    },
-    [scheduleSessionSync]
-  );
 
   const createSession = useCallback(
     (options?: { type?: TransferType; title?: string; reference?: string }) => {
       const nowIso = new Date().toISOString();
       const type = options?.type ?? profile.defaultTransferType ?? "stock_in";
       const label = getTransferTypeLabel(type);
-      const title =
-        options?.title?.trim() || `${label} — ${formatShortDate(nowIso)}`;
+      const title = options?.title?.trim() || `${label} — ${formatShortDate(nowIso)}`;
 
       const newSession: TransferSession = {
         id: createId("ses"),
@@ -401,13 +488,26 @@ export function useInventoryStore() {
         items: [],
       };
 
-      setSessions((prev) => [newSession, ...prev]);
+      commitSessions([newSession, ...sessionsRef.current]);
       setActiveSessionId(newSession.id);
-      scheduleSessionSync(newSession);
+
+      // Fires immediately (0ms delay) — single INSERT statement!
+      dispatchPatch(newSession.id, {
+        op: "create_session",
+        session: {
+          id: newSession.id,
+          type: newSession.type,
+          title: newSession.title,
+          reference: newSession.reference,
+          createdAt: newSession.createdAt,
+          updatedAt: newSession.updatedAt,
+        },
+      });
+
       toast.success(`Created ${title}`);
       return newSession;
     },
-    [profile.defaultTransferType, scheduleSessionSync]
+    [profile.defaultTransferType, commitSessions, dispatchPatch]
   );
 
   const updateSessionMeta = useCallback(
@@ -415,45 +515,55 @@ export function useInventoryStore() {
       sessionId: string,
       patch: Partial<Pick<TransferSession, "title" | "reference" | "type">>
     ) => {
-      mutateSession(sessionId, (ses) => ({
-        ...ses,
-        ...patch,
-      }));
+      const nowIso = new Date().toISOString();
+      const next = sessionsRef.current.map((ses) =>
+        ses.id === sessionId ? { ...ses, ...patch, updatedAt: nowIso } : ses
+      );
+      commitSessions(next);
+
+      dispatchPatch(
+        sessionId,
+        { op: "update_session", patch, updatedAt: nowIso },
+        `meta:${sessionId}`,
+        60
+      );
     },
-    [mutateSession]
+    [commitSessions, dispatchPatch]
   );
 
   const deleteSession = useCallback(
     (sessionId: string) => {
-      const target = sessions.find((s) => s.id === sessionId);
+      const target = sessionsRef.current.find((s) => s.id === sessionId);
       if (!target) return;
 
-      setSessions((prev) => {
-        const remaining = prev.filter((s) => s.id !== sessionId);
-        if (activeSessionId === sessionId) {
-          setActiveSessionId(remaining[0]?.id ?? null);
-        }
-        return remaining;
-      });
-
-      if (dbModeRef.current === "neon") {
-        fetch(`/api/sessions/${encodeURIComponent(sessionId)}`, {
-          method: "DELETE",
-        }).catch(() => {});
+      const remaining = sessionsRef.current.filter((s) => s.id !== sessionId);
+      commitSessions(remaining);
+      if (activeSessionId === sessionId) {
+        setActiveSessionId(remaining[0]?.id ?? null);
       }
 
-      toast(`Deleted "${target.title}"`, {
+      if (dbModeRef.current === "neon") {
+        void trackWrite(async () => {
+          const res = await fetch(`/api/sessions/${encodeURIComponent(sessionId)}`, {
+            method: "DELETE",
+            keepalive: true,
+          });
+          if (!res.ok) throw new Error("Delete failed");
+        });
+      }
+
+      toast(`Deleted “${target.title}”`, {
         action: {
           label: "Undo",
           onClick: () => {
-            setSessions((prev) => [target, ...prev]);
+            commitSessions([target, ...sessionsRef.current]);
             setActiveSessionId(target.id);
-            scheduleSessionSync(target);
+            dispatchFullUpsert(target);
           },
         },
       });
     },
-    [sessions, activeSessionId, scheduleSessionSync]
+    [activeSessionId, commitSessions, dispatchFullUpsert, trackWrite]
   );
 
   const addProduct = useCallback(
@@ -477,35 +587,69 @@ export function useInventoryStore() {
         updatedAt: nowIso,
       };
 
-      mutateSession(sessionId, (ses) => ({
-        ...ses,
-        items: [newItem, ...ses.items],
-      }));
+      const next = sessionsRef.current.map((ses) =>
+        ses.id === sessionId
+          ? { ...ses, items: [newItem, ...ses.items], updatedAt: nowIso }
+          : ses
+      );
+      commitSessions(next);
+
+      // Fires immediately (0ms) — 1 single SQL INSERT!
+      dispatchPatch(sessionId, {
+        op: "add_item",
+        item: {
+          id: newItem.id,
+          sessionId: newItem.sessionId,
+          name: newItem.name,
+          sku: newItem.sku,
+          unit: newItem.unit,
+          baseQuantity: newItem.baseQuantity,
+          createdAt: newItem.createdAt,
+          updatedAt: newItem.updatedAt,
+        },
+      });
 
       return newItem;
     },
-    [mutateSession, profile.defaultUnit]
+    [profile.defaultUnit, commitSessions, dispatchPatch]
   );
 
   const updateProductTotal = useCallback(
     (sessionId: string, itemId: string, nextTotal: number) => {
       const safeTotal = Math.max(0, Math.round(nextTotal));
-      mutateSession(sessionId, (ses) => ({
-        ...ses,
-        items: ses.items.map((item) => {
-          if (item.id !== itemId) return item;
-          const subSum = getSubTotal(item);
-          // Main counter never drops below the sum of explicit sub-notes
-          const nextBase = Math.max(0, safeTotal - subSum);
-          return {
-            ...item,
-            baseQuantity: nextBase,
-            updatedAt: new Date().toISOString(),
-          };
-        }),
-      }));
+      const nowIso = new Date().toISOString();
+      let computedBase = 0;
+
+      const next = sessionsRef.current.map((ses) => {
+        if (ses.id !== sessionId) return ses;
+        return {
+          ...ses,
+          updatedAt: nowIso,
+          items: ses.items.map((item) => {
+            if (item.id !== itemId) return item;
+            const subSum = getSubTotal(item);
+            computedBase = Math.max(0, safeTotal - subSum);
+            return { ...item, baseQuantity: computedBase, updatedAt: nowIso };
+          }),
+        };
+      });
+
+      commitSessions(next);
+
+      // Micro-coalesced 45ms per-item UPDATE (1 single indexed SQL statement!)
+      dispatchPatch(
+        sessionId,
+        {
+          op: "set_qty",
+          itemId,
+          baseQuantity: computedBase,
+          updatedAt: nowIso,
+        },
+        `qty:${itemId}`,
+        45
+      );
     },
-    [mutateSession]
+    [commitSessions, dispatchPatch]
   );
 
   const updateProductMeta = useCallback(
@@ -514,42 +658,72 @@ export function useInventoryStore() {
       itemId: string,
       patch: Partial<Pick<ProductItem, "name" | "unit" | "sku">>
     ) => {
-      mutateSession(sessionId, (ses) => ({
-        ...ses,
-        items: ses.items.map((item) =>
-          item.id === itemId
-            ? { ...item, ...patch, updatedAt: new Date().toISOString() }
-            : item
-        ),
-      }));
+      const nowIso = new Date().toISOString();
+      const next = sessionsRef.current.map((ses) =>
+        ses.id === sessionId
+          ? {
+              ...ses,
+              updatedAt: nowIso,
+              items: ses.items.map((item) =>
+                item.id === itemId ? { ...item, ...patch, updatedAt: nowIso } : item
+              ),
+            }
+          : ses
+      );
+      commitSessions(next);
+
+      dispatchPatch(
+        sessionId,
+        { op: "update_item", itemId, patch, updatedAt: nowIso },
+        `itemMeta:${itemId}`,
+        0
+      );
     },
-    [mutateSession]
+    [commitSessions, dispatchPatch]
   );
 
   const deleteProduct = useCallback(
     (sessionId: string, itemId: string) => {
-      const session = sessions.find((s) => s.id === sessionId);
+      const session = sessionsRef.current.find((s) => s.id === sessionId);
       const removed = session?.items.find((i) => i.id === itemId);
       if (!removed) return;
 
-      mutateSession(sessionId, (ses) => ({
-        ...ses,
-        items: ses.items.filter((item) => item.id !== itemId),
-      }));
+      const nowIso = new Date().toISOString();
+      const next = sessionsRef.current.map((ses) =>
+        ses.id === sessionId
+          ? {
+              ...ses,
+              updatedAt: nowIso,
+              items: ses.items.filter((item) => item.id !== itemId),
+            }
+          : ses
+      );
+      commitSessions(next);
 
-      toast(`Removed "${removed.name}"`, {
+      // Fires immediately (0ms) — single SQL DELETE!
+      dispatchPatch(sessionId, { op: "delete_item", itemId, updatedAt: nowIso });
+
+      toast(`Removed “${removed.name}”`, {
         action: {
           label: "Undo",
           onClick: () => {
-            mutateSession(sessionId, (ses) => ({
-              ...ses,
-              items: [removed, ...ses.items],
-            }));
+            const restored = sessionsRef.current.map((ses) =>
+              ses.id === sessionId
+                ? {
+                    ...ses,
+                    updatedAt: new Date().toISOString(),
+                    items: [removed, ...ses.items],
+                  }
+                : ses
+            );
+            commitSessions(restored);
+            const restoredSession = restored.find((s) => s.id === sessionId);
+            if (restoredSession) dispatchFullUpsert(restoredSession);
           },
         },
       });
     },
-    [sessions, mutateSession]
+    [commitSessions, dispatchPatch, dispatchFullUpsert]
   );
 
   const addSubItem = useCallback(
@@ -567,19 +741,25 @@ export function useInventoryStore() {
         createdAt: nowIso,
       };
 
-      mutateSession(sessionId, (ses) => ({
-        ...ses,
-        items: ses.items.map((item) => {
-          if (item.id !== itemId) return item;
-          return {
-            ...item,
-            subItems: [...item.subItems, newSub],
-            updatedAt: nowIso,
-          };
-        }),
-      }));
+      const next = sessionsRef.current.map((ses) =>
+        ses.id === sessionId
+          ? {
+              ...ses,
+              updatedAt: nowIso,
+              items: ses.items.map((item) =>
+                item.id === itemId
+                  ? { ...item, subItems: [...item.subItems, newSub], updatedAt: nowIso }
+                  : item
+              ),
+            }
+          : ses
+      );
+      commitSessions(next);
+
+      // Fires immediately (0ms) — single SQL INSERT!
+      dispatchPatch(sessionId, { op: "add_sub", sub: newSub, updatedAt: nowIso });
     },
-    [mutateSession]
+    [commitSessions, dispatchPatch]
   );
 
   const updateSubItem = useCallback(
@@ -589,87 +769,118 @@ export function useInventoryStore() {
       subId: string,
       patch: Partial<Pick<SubItem, "note" | "quantity">>
     ) => {
-      mutateSession(sessionId, (ses) => ({
-        ...ses,
-        items: ses.items.map((item) => {
-          if (item.id !== itemId) return item;
-          return {
-            ...item,
-            subItems: item.subItems.map((sub) =>
-              sub.id === subId
-                ? {
-                    ...sub,
-                    ...patch,
-                    quantity:
-                      patch.quantity !== undefined
-                        ? Math.max(1, Math.round(patch.quantity))
-                        : sub.quantity,
-                  }
-                : sub
-            ),
-            updatedAt: new Date().toISOString(),
-          };
-        }),
-      }));
+      const nowIso = new Date().toISOString();
+      const normalizedPatch = {
+        ...patch,
+        quantity:
+          patch.quantity !== undefined ? Math.max(1, Math.round(patch.quantity)) : undefined,
+      };
+
+      const next = sessionsRef.current.map((ses) =>
+        ses.id === sessionId
+          ? {
+              ...ses,
+              updatedAt: nowIso,
+              items: ses.items.map((item) =>
+                item.id === itemId
+                  ? {
+                      ...item,
+                      updatedAt: nowIso,
+                      subItems: item.subItems.map((sub) =>
+                        sub.id === subId
+                          ? {
+                              ...sub,
+                              ...patch,
+                              quantity: normalizedPatch.quantity ?? sub.quantity,
+                            }
+                          : sub
+                      ),
+                    }
+                  : item
+              ),
+            }
+          : ses
+      );
+      commitSessions(next);
+
+      dispatchPatch(
+        sessionId,
+        {
+          op: "update_sub",
+          itemId,
+          subId,
+          patch: normalizedPatch,
+          updatedAt: nowIso,
+        },
+        `sub:${subId}`,
+        45
+      );
     },
-    [mutateSession]
+    [commitSessions, dispatchPatch]
   );
 
   const deleteSubItem = useCallback(
     (sessionId: string, itemId: string, subId: string) => {
-      mutateSession(sessionId, (ses) => ({
-        ...ses,
-        items: ses.items.map((item) => {
-          if (item.id !== itemId) return item;
-          return {
-            ...item,
-            subItems: item.subItems.filter((sub) => sub.id !== subId),
-            updatedAt: new Date().toISOString(),
-          };
-        }),
-      }));
+      const nowIso = new Date().toISOString();
+      const next = sessionsRef.current.map((ses) =>
+        ses.id === sessionId
+          ? {
+              ...ses,
+              updatedAt: nowIso,
+              items: ses.items.map((item) =>
+                item.id === itemId
+                  ? {
+                      ...item,
+                      updatedAt: nowIso,
+                      subItems: item.subItems.filter((sub) => sub.id !== subId),
+                    }
+                  : item
+              ),
+            }
+          : ses
+      );
+      commitSessions(next);
+
+      // Fires immediately (0ms) — single SQL DELETE!
+      dispatchPatch(sessionId, { op: "delete_sub", itemId, subId, updatedAt: nowIso });
     },
-    [mutateSession]
+    [commitSessions, dispatchPatch]
   );
 
-  const updateProfile = useCallback((patch: Partial<UserProfile>) => {
-    setProfile((prev) => {
+  const updateProfile = useCallback(
+    (patch: Partial<UserProfile>) => {
       const next: UserProfile = {
-        ...prev,
+        ...profileRef.current,
         ...patch,
         updatedAt: new Date().toISOString(),
       };
+      profileRef.current = next;
+      setProfile(next);
+
       try {
         localStorage.setItem(PROFILE_STORAGE_KEY, JSON.stringify(next));
       } catch {
         // Ignore
       }
 
-      setSaveState("saving");
-      if (profileTimerRef.current) clearTimeout(profileTimerRef.current);
-      profileTimerRef.current = setTimeout(async () => {
-        if (dbModeRef.current === "neon") {
-          try {
-            await fetch("/api/profile", {
-              method: "PUT",
-              headers: { "Content-Type": "application/json" },
-              body: JSON.stringify(next),
-              keepalive: true,
-            });
-            setSaveState("saved");
-            setLastSavedAt(new Date().toISOString());
-          } catch {
-            setSaveState("error");
-          }
-        } else {
-          setSaveState("saved");
-          setLastSavedAt(new Date().toISOString());
-        }
-      }, 150);
+      if (dbModeRef.current !== "neon") return;
 
-      return next;
-    });
-  }, []);
+      if (profileTimerRef.current) clearTimeout(profileTimerRef.current);
+      profileTimerRef.current = setTimeout(() => {
+        profileTimerRef.current = null;
+        void executeKeyedWrite("profile", async () => {
+          const res = await fetch("/api/profile", {
+            method: "PUT",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify(profileRef.current),
+            keepalive: true,
+          });
+          if (!res.ok) throw new Error("Profile save failed");
+        });
+      }, 100);
+    },
+    [executeKeyedWrite]
+  );
 
   const importBackup = useCallback(
     (importedSessions: TransferSession[]) => {
@@ -677,14 +888,14 @@ export function useInventoryStore() {
         toast.error("Backup file contains no transfer sessions");
         return;
       }
-      setSessions(importedSessions);
+      commitSessions(importedSessions);
       setActiveSessionId(importedSessions[0].id);
       for (const s of importedSessions) {
-        scheduleSessionSync(s);
+        dispatchFullUpsert(s);
       }
       toast.success(`Restored ${importedSessions.length} transfer databases`);
     },
-    [scheduleSessionSync]
+    [commitSessions, dispatchFullUpsert]
   );
 
   const activeSession = useMemo(

@@ -1,8 +1,23 @@
-import { NextResponse } from "next/server";
-import { isDatabaseConfigured } from "@/db";
+import { NextRequest, NextResponse } from "next/server";
+import { getSql, isDatabaseConfigured } from "@/db";
 
-export async function GET() {
+export const preferredRegion = "iad1";
+
+export async function GET(request: NextRequest) {
   const configured = isDatabaseConfigured();
+  const warm = request.nextUrl.searchParams.get("warm") === "1";
+
+  if (configured && warm) {
+    const sql = getSql();
+    if (sql) {
+      try {
+        await sql`SELECT 1`;
+      } catch {
+        // Ignore warmup errors
+      }
+    }
+  }
+
   return NextResponse.json({
     mode: configured ? "neon" : "local",
     configured,

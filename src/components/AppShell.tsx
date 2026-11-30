@@ -18,6 +18,7 @@ import {
   X,
 } from "lucide-react";
 import { type AppScreen, getSessionTotalQuantity } from "@/lib/types";
+import type { BootstrapData } from "@/db/queries";
 import { useInventoryStore } from "@/hooks/useInventoryStore";
 import {
   exportAllSessionsToExcel,
@@ -36,8 +37,12 @@ import { SettingsView } from "@/components/settings/SettingsView";
 import { NewSessionModal } from "@/components/modals/NewSessionModal";
 import { PrintableReport } from "@/components/print/PrintableReport";
 
-export function AppShell() {
-  const store = useInventoryStore();
+interface AppShellProps {
+  initialData?: BootstrapData;
+}
+
+export function AppShell({ initialData }: AppShellProps) {
+  const store = useInventoryStore(initialData);
   const [screen, setScreen] = useState<AppScreen>("workspace");
   const [newSessionOpen, setNewSessionOpen] = useState(false);
   const [mobileDrawerOpen, setMobileDrawerOpen] = useState(false);
