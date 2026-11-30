@@ -152,12 +152,12 @@ export function ProductRowCard({
         </div>
 
         {/* Right Controls: Add Sub + Stepper + Subtle Desktop Row Actions */}
-        <div className="flex items-center justify-between sm:justify-end gap-2">
+        <div className="flex flex-wrap items-center justify-between sm:justify-end gap-2">
           <LiquidButton
             variant="glass"
             size="sm"
             onClick={onOpenAddSub}
-            className="h-9 sm:h-8 px-3 text-xs sm:text-[12px]"
+            className="h-10 sm:h-8 px-3 text-[13px] sm:text-[12px]"
           >
             <PlusCircle aria-hidden="true" className="h-3.5 w-3.5 text-[var(--accent)]" strokeWidth={1.9} />
             Add Sub
@@ -167,6 +167,7 @@ export function ProductRowCard({
             value={total}
             min={subTotal}
             onChange={onUpdateTotal}
+            enableQuickAdjust
             ariaLabel={`${item.name} quantity`}
           />
 

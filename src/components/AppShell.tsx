@@ -340,7 +340,7 @@ export function AppShell({ initialData }: AppShellProps) {
                   size="icon"
                   onClick={handleToggleTheme}
                   aria-label="Toggle color theme"
-                  className="h-9 w-9"
+                  className="h-10 w-10"
                 >
                   {store.profile.theme === "dark" ? (
                     <Sun aria-hidden="true" className="h-4 w-4" strokeWidth={1.75} />
@@ -352,7 +352,7 @@ export function AppShell({ initialData }: AppShellProps) {
                   variant="primary"
                   size="sm"
                   onClick={() => setNewSessionOpen(true)}
-                  className="h-9 px-3"
+                  className="h-10 px-3.5"
                 >
                   <Plus aria-hidden="true" className="h-4 w-4" />
                   New

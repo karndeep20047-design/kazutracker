@@ -53,7 +53,9 @@ export function LiquidSegmentedControl<T extends string>({
             onClick={() => onChange(option.value)}
             className={cn(
               "relative z-10 inline-flex items-center justify-center gap-1.5 font-medium transition-colors duration-150 cursor-pointer rounded-[7px] active:scale-[0.98]",
-              size === "sm" ? "h-7 px-2.5 text-xs" : "h-8 px-3 text-[13px]",
+              size === "sm"
+                ? "h-9 sm:h-7 px-3 sm:px-2.5 text-xs"
+                : "h-10 sm:h-8 px-3.5 sm:px-3 text-[13px]",
               fullWidth && "flex-1",
               isActive
                 ? "text-[var(--ink)]"

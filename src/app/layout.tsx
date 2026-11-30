@@ -48,7 +48,16 @@ export default function RootLayout({
         <Toaster
           position="bottom-right"
           toastOptions={{
-            className: "mac-sheet !rounded-xl !text-[13px] !font-medium !text-[var(--ink)]",
+            classNames: {
+              toast:
+                "mac-sheet !rounded-xl !text-[13px] !font-medium !text-[var(--ink)] !border-[var(--hairline-strong)]",
+              title: "!text-[var(--ink)] !font-medium",
+              description: "!text-[var(--ink-secondary)]",
+              actionButton:
+                "!bg-[var(--accent)] !text-white !font-semibold !text-xs !rounded-lg !px-3 !h-7 hover:!brightness-110 !transition-all",
+              cancelButton:
+                "!bg-[var(--surface-hover)] !text-[var(--ink)] !font-medium !text-xs !rounded-lg !px-2.5 !h-7",
+            },
           }}
         />
       </body>

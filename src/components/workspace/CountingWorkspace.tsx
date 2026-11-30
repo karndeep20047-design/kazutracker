@@ -19,6 +19,7 @@ import {
 import {
   type ProductItem,
   type TransferSession,
+  getItemTotal,
   getSessionSubItemCount,
   getSessionTotalQuantity,
 } from "@/lib/types";
@@ -33,6 +34,14 @@ import { AnimatedBlurNumber } from "@/components/ui/AnimatedBlurNumber";
 import { QuantityStepper } from "@/components/ui/QuantityStepper";
 import { ProductRowCard } from "./ProductRowCard";
 import { AddSubModal } from "@/components/modals/AddSubModal";
+import { ConfirmDialog } from "@/components/modals/ConfirmDialog";
+
+interface PendingDelete {
+  title: string;
+  description: string;
+  confirmLabel: string;
+  action: () => void;
+}
 
 const UNIT_OPTIONS = ["pcs", "sets", "boxes", "packs", "kg", "rolls", "units"];
 
@@ -103,6 +112,7 @@ export function CountingWorkspace({
   const [unit, setUnit] = useState(defaultUnit || "pcs");
   const [filterQuery, setFilterQuery] = useState("");
   const [subModalItemId, setSubModalItemId] = useState<string | null>(null);
+  const [pendingDelete, setPendingDelete] = useState<PendingDelete | null>(null);
   const [editingTitle, setEditingTitle] = useState(false);
   const [titleDraft, setTitleDraft] = useState("");
   const [refDraft, setRefDraft] = useState("");
@@ -316,7 +326,7 @@ export function CountingWorkspace({
       {/* Inline Add Product Composer */}
       <form
         onSubmit={handleAddProductSubmit}
-        className="mac-group rounded-xl p-2.5 flex flex-col md:flex-row items-stretch md:items-center gap-2"
+        className="mac-group rounded-xl p-3 sm:p-2.5 flex flex-col md:flex-row items-stretch md:items-center gap-2.5 sm:gap-2"
       >
         <div className="relative flex-1 min-w-0">
           <PackagePlus
@@ -334,7 +344,7 @@ export function CountingWorkspace({
             onChange={(e) => setProductName(e.target.value)}
             placeholder="Add a product (e.g. Spring Assemblies)…"
             enterKeyHint="done"
-            className="mac-input w-full h-10 md:h-9 pl-9 pr-3 rounded-lg text-base sm:text-[13px] font-medium"
+            className="mac-input w-full h-11 md:h-9 pl-9 pr-3 rounded-lg text-base sm:text-[13px] font-medium"
           />
           <datalist id="known-product-names">
             {knownProductNames.map((n) => (
@@ -343,35 +353,37 @@ export function CountingWorkspace({
           </datalist>
         </div>
 
-        <div className="flex items-center justify-between md:justify-end gap-2">
-          <select
-            aria-label="Product unit"
-            value={unit}
-            onChange={(e) => setUnit(e.target.value)}
-            className="mac-input h-10 md:h-9 px-2.5 rounded-lg text-base sm:text-xs font-medium cursor-pointer"
-          >
-            {UNIT_OPTIONS.map((u) => (
-              <option key={u} value={u}>
-                {u}
-              </option>
-            ))}
-          </select>
+        <div className="flex flex-col sm:flex-row items-stretch sm:items-center justify-between md:justify-end gap-2">
+          <div className="flex items-center justify-between sm:justify-start gap-2">
+            <select
+              aria-label="Product unit"
+              value={unit}
+              onChange={(e) => setUnit(e.target.value)}
+              className="mac-input h-11 sm:h-9 px-3 sm:px-2.5 rounded-lg text-base sm:text-xs font-medium cursor-pointer"
+            >
+              {UNIT_OPTIONS.map((u) => (
+                <option key={u} value={u}>
+                  {u}
+                </option>
+              ))}
+            </select>
 
-          <QuantityStepper
-            value={initialQty}
-            min={0}
-            onChange={setInitialQty}
-            size="sm"
-            ariaLabel="Initial count"
-          />
+            <QuantityStepper
+              value={initialQty}
+              min={0}
+              onChange={setInitialQty}
+              size="sm"
+              ariaLabel="Initial count"
+            />
+          </div>
 
           <LiquidButton
             type="submit"
             variant="primary"
             size="md"
-            className="h-10 md:h-9 px-3.5 shrink-0"
+            className="w-full sm:w-auto shrink-0"
           >
-            <Plus aria-hidden="true" className="h-3.5 w-3.5" strokeWidth={2.2} />
+            <Plus aria-hidden="true" className="h-4 w-4 sm:h-3.5 sm:w-3.5" strokeWidth={2.2} />
             Add Product
           </LiquidButton>
         </div>
@@ -407,7 +419,16 @@ export function CountingWorkspace({
               <LiquidButton
                 variant="subtle"
                 size="xs"
-                onClick={() => onDeleteSession(session.id)}
+                onClick={() =>
+                  setPendingDelete({
+                    title: "Delete Transfer?",
+                    description: `“${session.title}” (${session.items.length} ${
+                      session.items.length === 1 ? "product" : "products"
+                    }, ${grandTotal} total units) will be deleted from your database.`,
+                    confirmLabel: "Delete Transfer",
+                    action: () => onDeleteSession(session.id),
+                  })
+                }
                 className="text-[var(--ink-muted)] hover:text-rose-600 dark:hover:text-rose-400"
               >
                 <Trash2 aria-hidden="true" className="h-3.5 w-3.5" strokeWidth={1.75} />
@@ -417,9 +438,9 @@ export function CountingWorkspace({
           </div>
         )}
 
-        {/* Unified macOS Inset Grouped List */}
+        {/* Unified macOS Inset Grouped List (no overflow-hidden so Quick Adjust popovers never clip) */}
         {filteredItems.length > 0 ? (
-          <div className="mac-group rounded-xl divide-y divide-[var(--hairline)] overflow-hidden">
+          <div className="mac-group rounded-xl divide-y divide-[var(--hairline)] [&>*:first-child]:rounded-t-xl [&>*:last-child]:rounded-b-xl">
             <AnimatePresence initial={false}>
               {filteredItems.map((item) => (
                 <ProductRowCard
@@ -429,12 +450,35 @@ export function CountingWorkspace({
                     onUpdateProductTotal(session.id, item.id, nextTotal)
                   }
                   onUpdateMeta={(patch) => onUpdateProductMeta(session.id, item.id, patch)}
-                  onDelete={() => onDeleteProduct(session.id, item.id)}
+                  onDelete={() =>
+                    setPendingDelete({
+                      title: "Remove Product?",
+                      description: `Remove “${item.name}” (${getItemTotal(item)} ${item.unit}${
+                        item.subItems.length > 0
+                          ? ` including ${item.subItems.length} sub-${
+                              item.subItems.length === 1 ? "note" : "notes"
+                            }`
+                          : ""
+                      }) from this transfer?`,
+                      confirmLabel: "Remove Product",
+                      action: () => onDeleteProduct(session.id, item.id),
+                    })
+                  }
                   onOpenAddSub={() => setSubModalItemId(item.id)}
                   onUpdateSub={(subId, patch) =>
                     onUpdateSubItem(session.id, item.id, subId, patch)
                   }
-                  onDeleteSub={(subId) => onDeleteSubItem(session.id, item.id, subId)}
+                  onDeleteSub={(subId) => {
+                    const sub = item.subItems.find((s) => s.id === subId);
+                    setPendingDelete({
+                      title: "Remove Sub-Entry?",
+                      description: sub
+                        ? `Remove note “${sub.note}” (${sub.quantity} ${item.unit}) from ${item.name}? This will also subtract ${sub.quantity} from the main total.`
+                        : `Remove this sub-entry from ${item.name}?`,
+                      confirmLabel: "Remove Note",
+                      action: () => onDeleteSubItem(session.id, item.id, subId),
+                    });
+                  }}
                 />
               ))}
             </AnimatePresence>
@@ -467,6 +511,16 @@ export function CountingWorkspace({
             onAddSubItem(session.id, subModalProduct.id, { note, quantity });
           }
         }}
+      />
+
+      {/* Delete Confirmation Alert Dialog */}
+      <ConfirmDialog
+        open={Boolean(pendingDelete)}
+        title={pendingDelete?.title ?? "Confirm Delete"}
+        description={pendingDelete?.description ?? ""}
+        confirmLabel={pendingDelete?.confirmLabel ?? "Delete"}
+        onCancel={() => setPendingDelete(null)}
+        onConfirm={() => pendingDelete?.action()}
       />
     </div>
   );

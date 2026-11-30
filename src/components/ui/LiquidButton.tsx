@@ -55,11 +55,11 @@ export const LiquidButton = React.forwardRef<HTMLButtonElement, LiquidButtonProp
     }[variant];
 
     const sizeClasses = {
-      xs: "h-7 px-2.5 text-xs gap-1.5",
-      sm: "h-8 px-3 text-[13px] gap-1.5",
-      md: "h-9 px-3.5 text-[13px] gap-1.5",
-      lg: "h-10 px-4 text-sm gap-2",
-      icon: "h-8 w-8 p-0 justify-center",
+      xs: "h-9 sm:h-7 px-3 sm:px-2.5 text-xs gap-1.5",
+      sm: "h-10 sm:h-8 px-3.5 sm:px-3 text-[13px] gap-1.5",
+      md: "h-11 sm:h-9 px-4 sm:px-3.5 text-sm sm:text-[13px] gap-1.5",
+      lg: "h-11 sm:h-10 px-5 sm:px-4 text-sm gap-2",
+      icon: "h-10 w-10 sm:h-8 sm:w-8 p-0 justify-center",
     }[size];
 
     const radiusClass = pill ? "rounded-full" : "rounded-lg";
