@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { desc } from "drizzle-orm";
-import { getDb } from "@/db";
+import { getDb, ensureSchema } from "@/db";
 import { transferSessions, productItems, subItems } from "@/db/schema";
 import type { TransferSession, TransferType } from "@/lib/types";
 
@@ -11,6 +11,7 @@ export async function GET() {
   }
 
   try {
+    await ensureSchema();
     const [sessionsRows, itemsRows, subsRows] = await Promise.all([
       db.select().from(transferSessions).orderBy(desc(transferSessions.createdAt)),
       db.select().from(productItems).orderBy(productItems.createdAt),

@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { eq } from "drizzle-orm";
-import { getDb } from "@/db";
+import { getDb, ensureSchema } from "@/db";
 import { transferSessions, productItems, subItems } from "@/db/schema";
 import type { TransferSession } from "@/lib/types";
 
@@ -14,6 +14,7 @@ export async function PUT(
   }
 
   try {
+    await ensureSchema();
     const { id } = await context.params;
     const payload = (await request.json()) as TransferSession;
 
@@ -94,6 +95,7 @@ export async function DELETE(
   }
 
   try {
+    await ensureSchema();
     const { id } = await context.params;
     await db.delete(transferSessions).where(eq(transferSessions.id, id));
     return NextResponse.json({ mode: "neon", deleted: true });

@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { eq } from "drizzle-orm";
-import { getDb } from "@/db";
+import { getDb, ensureSchema } from "@/db";
 import { userProfiles } from "@/db/schema";
 import { DEFAULT_PROFILE, type UserProfile, type TransferType } from "@/lib/types";
 
@@ -11,6 +11,7 @@ export async function GET() {
   }
 
   try {
+    await ensureSchema();
     const rows = await db
       .select()
       .from(userProfiles)
@@ -50,6 +51,7 @@ export async function PUT(request: NextRequest) {
   }
 
   try {
+    await ensureSchema();
     const payload = (await request.json()) as UserProfile;
     const now = new Date();
 
