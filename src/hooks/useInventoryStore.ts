@@ -24,14 +24,14 @@ function createStarterSessions(): TransferSession[] {
   const now = new Date();
   const oneHourAgo = new Date(now.getTime() - 55 * 60 * 1000).toISOString();
   const yesterday = new Date(now.getTime() - 26 * 60 * 60 * 1000).toISOString();
-  const sessionId = createId("ses");
-  const item1Id = createId("prd");
-  const item2Id = createId("prd");
-  const item3Id = createId("prd");
+  const sessionId = "ses_starter_receiving";
+  const item1Id = "prd_starter_spring_assemblies";
+  const item2Id = "prd_starter_brake_pads";
+  const item3Id = "prd_starter_bearing_kits";
 
-  const prevSessionId = createId("ses");
-  const prevItem1 = createId("prd");
-  const prevItem2 = createId("prd");
+  const prevSessionId = "ses_starter_batch_19";
+  const prevItem1 = "prd_starter_prev_spring";
+  const prevItem2 = "prd_starter_prev_clutch";
 
   return [
     {
@@ -51,14 +51,14 @@ function createStarterSessions(): TransferSession[] {
           baseQuantity: 18,
           subItems: [
             {
-              id: createId("sub"),
+              id: "sub_starter_1",
               itemId: item1Id,
               note: "Upcountry",
               quantity: 6,
               createdAt: oneHourAgo,
             },
             {
-              id: createId("sub"),
+              id: "sub_starter_2",
               itemId: item1Id,
               note: "Inspect seal",
               quantity: 2,
@@ -77,7 +77,7 @@ function createStarterSessions(): TransferSession[] {
           baseQuantity: 14,
           subItems: [
             {
-              id: createId("sub"),
+              id: "sub_starter_3",
               itemId: item2Id,
               note: "Upcountry",
               quantity: 4,
@@ -117,7 +117,7 @@ function createStarterSessions(): TransferSession[] {
           baseQuantity: 22,
           subItems: [
             {
-              id: createId("sub"),
+              id: "sub_starter_4",
               itemId: prevItem1,
               note: "Reserve shelf",
               quantity: 5,
@@ -142,6 +142,8 @@ function createStarterSessions(): TransferSession[] {
     },
   ];
 }
+
+let cloudSeedInFlight = false;
 
 export function useInventoryStore() {
   const [sessions, setSessions] = useState<TransferSession[]>([]);
@@ -199,7 +201,7 @@ export function useInventoryStore() {
         const rawSessions = localStorage.getItem(SESSIONS_STORAGE_KEY);
         if (rawSessions) {
           const parsed = JSON.parse(rawSessions) as TransferSession[];
-          if (Array.isArray(parsed) && parsed.length > 0) {
+          if (Array.isArray(parsed)) {
             localSessions = parsed;
           }
         }
@@ -212,7 +214,7 @@ export function useInventoryStore() {
         // Ignore storage read errors
       }
 
-      const initialSessions = localSessions ?? createStarterSessions();
+      const initialSessions = localSessions !== null ? localSessions : createStarterSessions();
       const initialProfile = localProfile ?? DEFAULT_PROFILE;
 
       if (!cancelled) {
@@ -251,14 +253,20 @@ export function useInventoryStore() {
                   : data.sessions![0].id
               );
               localStorage.setItem(SESSIONS_STORAGE_KEY, JSON.stringify(data.sessions));
-            } else if (initialSessions.length > 0) {
-              // Seed newly connected empty Neon DB with current local sessions
-              for (const ses of initialSessions) {
-                await fetch(`/api/sessions/${encodeURIComponent(ses.id)}`, {
-                  method: "PUT",
-                  headers: { "Content-Type": "application/json" },
-                  body: JSON.stringify(ses),
-                });
+            } else if (initialSessions.length > 0 && !cloudSeedInFlight) {
+              // Seed newly connected empty Neon DB once with deterministic IDs
+              cloudSeedInFlight = true;
+              try {
+                for (const ses of initialSessions) {
+                  if (cancelled) break;
+                  await fetch(`/api/sessions/${encodeURIComponent(ses.id)}`, {
+                    method: "PUT",
+                    headers: { "Content-Type": "application/json" },
+                    body: JSON.stringify(ses),
+                  });
+                }
+              } finally {
+                cloudSeedInFlight = false;
               }
             }
           }
