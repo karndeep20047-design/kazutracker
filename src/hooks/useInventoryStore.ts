@@ -155,6 +155,8 @@ export function useInventoryStore() {
   const [hydrated, setHydrated] = useState(false);
 
   const syncTimersRef = useRef<Map<string, ReturnType<typeof setTimeout>>>(new Map());
+  const inFlightSyncRef = useRef<Set<string>>(new Set());
+  const queuedSyncRef = useRef<Map<string, TransferSession>>(new Map());
   const profileTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const dbModeRef = useRef<DbMode>("local");
 
@@ -228,59 +230,50 @@ export function useInventoryStore() {
         setHydrated(true);
       }
 
-      // 2. Check if Neon PostgreSQL is configured on the server
+      // 2. Single fast round-trip to /api/bootstrap (returns sessions + profile in 1 SQL query)
       try {
-        const [sessionsRes, profileRes] = await Promise.all([
-          fetch("/api/sessions", { cache: "no-store" }),
-          fetch("/api/profile", { cache: "no-store" }),
-        ]);
+        const res = await fetch("/api/bootstrap", { cache: "no-store" });
+        if (cancelled || !res.ok) return;
 
-        if (cancelled) return;
+        const data = (await res.json()) as {
+          mode: DbMode;
+          sessions: TransferSession[] | null;
+          profile: UserProfile | null;
+        };
 
-        if (sessionsRes.ok) {
-          const data = (await sessionsRes.json()) as {
-            mode: DbMode;
-            sessions: TransferSession[] | null;
-          };
-          setDbMode(data.mode);
+        setDbMode(data.mode);
 
-          if (data.mode === "neon" && Array.isArray(data.sessions)) {
-            if (data.sessions.length > 0) {
-              setSessions(data.sessions);
-              setActiveSessionId((curr) =>
-                curr && data.sessions!.some((s) => s.id === curr)
-                  ? curr
-                  : data.sessions![0].id
-              );
-              localStorage.setItem(SESSIONS_STORAGE_KEY, JSON.stringify(data.sessions));
-            } else if (initialSessions.length > 0 && !cloudSeedInFlight) {
-              // Seed newly connected empty Neon DB once with deterministic IDs
-              cloudSeedInFlight = true;
-              try {
-                for (const ses of initialSessions) {
-                  if (cancelled) break;
-                  await fetch(`/api/sessions/${encodeURIComponent(ses.id)}`, {
+        if (data.mode === "neon" && Array.isArray(data.sessions)) {
+          if (data.sessions.length > 0) {
+            setSessions(data.sessions);
+            setActiveSessionId((curr) =>
+              curr && data.sessions!.some((s) => s.id === curr)
+                ? curr
+                : data.sessions![0].id
+            );
+            localStorage.setItem(SESSIONS_STORAGE_KEY, JSON.stringify(data.sessions));
+          } else if (initialSessions.length > 0 && !cloudSeedInFlight) {
+            // Seed newly connected empty Neon DB once with deterministic IDs
+            cloudSeedInFlight = true;
+            try {
+              await Promise.all(
+                initialSessions.map((ses) =>
+                  fetch(`/api/sessions/${encodeURIComponent(ses.id)}`, {
                     method: "PUT",
                     headers: { "Content-Type": "application/json" },
                     body: JSON.stringify(ses),
-                  });
-                }
-              } finally {
-                cloudSeedInFlight = false;
-              }
+                  })
+                )
+              );
+            } finally {
+              cloudSeedInFlight = false;
             }
           }
         }
 
-        if (profileRes.ok) {
-          const pData = (await profileRes.json()) as {
-            mode: DbMode;
-            profile: UserProfile | null;
-          };
-          if (pData.mode === "neon" && pData.profile) {
-            setProfile(pData.profile);
-            localStorage.setItem(PROFILE_STORAGE_KEY, JSON.stringify(pData.profile));
-          }
+        if (data.mode === "neon" && data.profile) {
+          setProfile(data.profile);
+          localStorage.setItem(PROFILE_STORAGE_KEY, JSON.stringify(data.profile));
         }
       } catch {
         // Stay gracefully in local mode
@@ -312,37 +305,62 @@ export function useInventoryStore() {
     }
   }, [activeSessionId, hydrated]);
 
-  const scheduleSessionSync = useCallback((session: TransferSession) => {
-    const nowIso = new Date().toISOString();
-    setSaveState("saving");
+  const flushSessionToNeon = useCallback(async (session: TransferSession) => {
+    const id = session.id;
+    if (inFlightSyncRef.current.has(id)) {
+      queuedSyncRef.current.set(id, session);
+      return;
+    }
 
-    const existing = syncTimersRef.current.get(session.id);
-    if (existing) clearTimeout(existing);
+    inFlightSyncRef.current.add(id);
+    try {
+      const res = await fetch(`/api/sessions/${encodeURIComponent(id)}`, {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(session),
+        keepalive: true,
+      });
+      if (!res.ok) throw new Error("Sync failed");
+      setLastSavedAt(new Date().toISOString());
+    } catch {
+      setSaveState("error");
+      return;
+    } finally {
+      inFlightSyncRef.current.delete(id);
+    }
 
-    const timer = setTimeout(async () => {
-      syncTimersRef.current.delete(session.id);
-
-      if (dbModeRef.current === "neon") {
-        try {
-          const res = await fetch(`/api/sessions/${encodeURIComponent(session.id)}`, {
-            method: "PUT",
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify(session),
-          });
-          if (!res.ok) throw new Error("Sync failed");
-          setSaveState("saved");
-          setLastSavedAt(new Date().toISOString());
-        } catch {
-          setSaveState("error");
-        }
-      } else {
-        setSaveState("saved");
-        setLastSavedAt(nowIso);
-      }
-    }, dbModeRef.current === "neon" ? 360 : 180);
-
-    syncTimersRef.current.set(session.id, timer);
+    const nextQueued = queuedSyncRef.current.get(id);
+    if (nextQueued) {
+      queuedSyncRef.current.delete(id);
+      void flushSessionToNeon(nextQueued);
+    } else if (inFlightSyncRef.current.size === 0 && syncTimersRef.current.size === 0) {
+      setSaveState("saved");
+    }
   }, []);
+
+  const scheduleSessionSync = useCallback(
+    (session: TransferSession) => {
+      const nowIso = new Date().toISOString();
+      setSaveState("saving");
+
+      const existing = syncTimersRef.current.get(session.id);
+      if (existing) clearTimeout(existing);
+
+      const timer = setTimeout(() => {
+        syncTimersRef.current.delete(session.id);
+
+        if (dbModeRef.current === "neon") {
+          void flushSessionToNeon(session);
+        } else {
+          setSaveState("saved");
+          setLastSavedAt(nowIso);
+        }
+      }, dbModeRef.current === "neon" ? 120 : 90);
+
+      syncTimersRef.current.set(session.id, timer);
+    },
+    [flushSessionToNeon]
+  );
 
   const mutateSession = useCallback(
     (sessionId: string, updater: (session: TransferSession) => TransferSession) => {
@@ -636,6 +654,7 @@ export function useInventoryStore() {
               method: "PUT",
               headers: { "Content-Type": "application/json" },
               body: JSON.stringify(next),
+              keepalive: true,
             });
             setSaveState("saved");
             setLastSavedAt(new Date().toISOString());
@@ -646,7 +665,7 @@ export function useInventoryStore() {
           setSaveState("saved");
           setLastSavedAt(new Date().toISOString());
         }
-      }, 280);
+      }, 150);
 
       return next;
     });
