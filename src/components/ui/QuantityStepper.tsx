@@ -15,12 +15,6 @@ interface QuantityStepperProps {
   className?: string;
 }
 
-/**
- * Tactile Liquid Glass counter with:
- * - Instant + / - buttons (supports tap & press-and-hold rapid counting)
- * - Live AnimatedBlurNumber display
- * - Click/tap directly on the number to type any exact quantity
- */
 export function QuantityStepper({
   value,
   min = 0,
@@ -95,7 +89,7 @@ export function QuantityStepper({
   return (
     <div
       className={cn(
-        "inline-flex items-center gap-1 rounded-2xl p-1 liquid-track",
+        "inline-flex items-center gap-0.5 rounded-[10px] p-[3px] liquid-track focus-within:ring-2 focus-within:ring-[var(--accent)]/30",
         className
       )}
     >
@@ -117,17 +111,17 @@ export function QuantityStepper({
         onPointerLeave={stopHold}
         onPointerCancel={stopHold}
         className={cn(
-          "rounded-xl shrink-0",
-          isSmall ? "h-8 w-8" : "h-9 w-9"
+          "rounded-[7px] shrink-0",
+          isSmall ? "h-8 w-8 sm:h-7 sm:w-7" : "h-9 w-9 sm:h-8 sm:w-8"
         )}
       >
-        <Minus className={cn(isSmall ? "h-3.5 w-3.5" : "h-4 w-4")} strokeWidth={2.25} />
+        <Minus aria-hidden="true" className="h-3.5 w-3.5" strokeWidth={2} />
       </LiquidButton>
 
       <div
         className={cn(
           "relative flex items-center justify-center",
-          isSmall ? "min-w-[54px] h-8" : "min-w-[66px] h-9"
+          isSmall ? "min-w-[48px] h-8 sm:h-7" : "min-w-[58px] h-9 sm:h-8"
         )}
       >
         {isEditing ? (
@@ -155,10 +149,7 @@ export function QuantityStepper({
                 commitDraft();
               }
             }}
-            className={cn(
-              "w-full h-full rounded-xl bg-white/90 dark:bg-slate-900/90 text-center font-semibold font-mono tabular-nums text-[var(--ink)] border border-[var(--accent)]/50 outline-none px-1.5",
-              isSmall ? "text-base sm:text-sm" : "text-base sm:text-[15px]"
-            )}
+            className="w-full h-full rounded-[7px] bg-[var(--surface-elevated)] text-center font-semibold font-mono tabular-nums text-[var(--ink)] border border-[var(--accent)] focus-visible:outline-none px-1 text-base sm:text-[13px]"
           />
         ) : (
           <button
@@ -170,8 +161,8 @@ export function QuantityStepper({
             title="Click to type quantity"
             aria-label={`${ariaLabel}: ${value}. Click to type a number.`}
             className={cn(
-              "w-full h-full px-2 rounded-xl flex items-center justify-center font-semibold font-mono text-[var(--ink)] transition-colors duration-150 cursor-text hover:bg-white/60 dark:hover:bg-white/10",
-              isSmall ? "text-sm" : "text-[16px]"
+              "w-full h-full px-1.5 rounded-[7px] flex items-center justify-center font-semibold font-mono text-[var(--ink)] transition-colors duration-150 cursor-text hover:bg-[var(--surface-hover)]",
+              isSmall ? "text-[13px]" : "text-[15px]"
             )}
           >
             <AnimatedBlurNumber value={value} />
@@ -189,11 +180,11 @@ export function QuantityStepper({
         onPointerLeave={stopHold}
         onPointerCancel={stopHold}
         className={cn(
-          "rounded-xl shrink-0",
-          isSmall ? "h-8 w-8" : "h-9 w-9"
+          "rounded-[7px] shrink-0",
+          isSmall ? "h-8 w-8 sm:h-7 sm:w-7" : "h-9 w-9 sm:h-8 sm:w-8"
         )}
       >
-        <Plus className={cn(isSmall ? "h-3.5 w-3.5" : "h-4 w-4")} strokeWidth={2.25} />
+        <Plus aria-hidden="true" className="h-3.5 w-3.5" strokeWidth={2} />
       </LiquidButton>
     </div>
   );

@@ -70,42 +70,45 @@ export function GraphView({ items }: GraphViewProps) {
 
   if (items.length === 0) {
     return (
-      <div className="glass-panel rounded-3xl p-10 text-center">
-        <BarChart3 className="h-8 w-8 mx-auto text-[var(--ink-muted)] opacity-60 mb-2" />
-        <p className="text-sm font-medium text-[var(--ink)]">No data to graph yet</p>
+      <div className="mac-group rounded-xl p-10 text-center">
+        <BarChart3
+          aria-hidden="true"
+          className="h-7 w-7 mx-auto text-[var(--ink-muted)] opacity-60 mb-2"
+          strokeWidth={1.6}
+        />
+        <p className="text-[14px] font-medium text-[var(--ink)]">No data to chart yet</p>
         <p className="text-xs text-[var(--ink-muted)] mt-1">
-          Add products in your Stock In workspace to visualize counts here.
+          Add products in the Count workspace to visualize totals here.
         </p>
       </div>
     );
   }
 
-  // Always use horizontal bars on mobile or when > 4 items so labels never collide
   const useHorizontalBars = isMobile || items.length > 4;
   const chartHeight = useHorizontalBars
-    ? Math.min(620, Math.max(240, items.length * 48 + 56))
-    : 320;
+    ? Math.min(600, Math.max(240, items.length * 46 + 52))
+    : 310;
 
   return (
     <div className="space-y-4">
-      <div className="glass-panel rounded-3xl p-4 sm:p-6">
+      <div className="mac-group rounded-xl p-4 sm:p-5">
         <div className="flex flex-wrap items-center justify-between gap-2 mb-5">
           <div>
-            <h3 className="text-sm sm:text-base font-semibold tracking-[-0.015em] text-[var(--ink)]">
-              Product Quantities Breakdown
-            </h3>
+            <h2 className="text-[14px] font-semibold tracking-[-0.015em] text-[var(--ink)]">
+              Quantities by Product
+            </h2>
             <p className="text-xs text-[var(--ink-muted)]">
-              General count vs. sub-noted units per product
+              General count and sub-noted quantities stacked per item
             </p>
           </div>
           <div className="flex items-center gap-4 text-xs text-[var(--ink-secondary)]">
             <span className="inline-flex items-center gap-1.5">
-              <span className="h-2.5 w-2.5 rounded-sm bg-[#007AFF]" />
+              <span aria-hidden="true" className="h-2 w-2 rounded-xs bg-[#007AFF]" />
               General
             </span>
             <span className="inline-flex items-center gap-1.5">
-              <span className="h-2.5 w-2.5 rounded-sm bg-[#10B981]" />
-              Sub-Noted
+              <span aria-hidden="true" className="h-2 w-2 rounded-xs bg-[#34C759]" />
+              Sub-noted
             </span>
           </div>
         </div>
@@ -117,15 +120,14 @@ export function GraphView({ items }: GraphViewProps) {
               layout={useHorizontalBars ? "vertical" : "horizontal"}
               margin={
                 useHorizontalBars
-                  ? { top: 4, right: 20, left: 8, bottom: 4 }
-                  : { top: 8, right: 12, left: -12, bottom: 10 }
+                  ? { top: 4, right: 16, left: 4, bottom: 4 }
+                  : { top: 8, right: 12, left: -14, bottom: 8 }
               }
-              barCategoryGap="24%"
+              barCategoryGap="26%"
             >
               <CartesianGrid
-                strokeDasharray="3 4"
-                stroke="currentColor"
-                className="text-slate-900/8 dark:text-white/10"
+                strokeDasharray="2 4"
+                stroke="var(--hairline)"
                 horizontal={!useHorizontalBars}
                 vertical={useHorizontalBars}
               />
@@ -133,7 +135,7 @@ export function GraphView({ items }: GraphViewProps) {
                 <>
                   <XAxis
                     type="number"
-                    tick={{ fontSize: 12, fill: "var(--ink-muted)" }}
+                    tick={{ fontSize: 11, fill: "var(--ink-muted)" }}
                     axisLine={false}
                     tickLine={false}
                   />
@@ -156,7 +158,7 @@ export function GraphView({ items }: GraphViewProps) {
                     interval={0}
                   />
                   <YAxis
-                    tick={{ fontSize: 12, fill: "var(--ink-muted)" }}
+                    tick={{ fontSize: 11, fill: "var(--ink-muted)" }}
                     axisLine={false}
                     tickLine={false}
                   />
@@ -164,31 +166,31 @@ export function GraphView({ items }: GraphViewProps) {
               )}
 
               <Tooltip
-                cursor={{ fill: "rgba(100, 116, 139, 0.08)" }}
+                cursor={{ fill: "var(--surface-subtle)" }}
                 content={({ active, payload }) => {
                   if (!active || !payload?.length) return null;
                   const row = payload[0].payload as (typeof chartData)[number];
                   return (
-                    <div className="glass-panel rounded-2xl px-3.5 py-2.5 text-xs shadow-lg">
-                      <div className="font-semibold text-[var(--ink)] mb-1.5">
+                    <div className="mac-sheet rounded-xl px-3 py-2 text-xs">
+                      <div className="font-semibold text-[var(--ink)] mb-1">
                         {row.fullName}
                       </div>
-                      <div className="space-y-1 font-mono tabular-nums">
+                      <div className="space-y-0.5 font-mono tabular-nums">
                         <div className="flex items-center justify-between gap-5 text-[var(--ink-secondary)]">
-                          <span>General:</span>
-                          <span className="font-semibold text-[var(--ink)]">
+                          <span>General</span>
+                          <span className="font-medium text-[var(--ink)]">
                             {row.base} {row.unit}
                           </span>
                         </div>
                         <div className="flex items-center justify-between gap-5 text-emerald-600 dark:text-emerald-400">
-                          <span>Sub-noted:</span>
-                          <span className="font-semibold">
+                          <span>Sub-noted</span>
+                          <span className="font-medium">
                             {row.noted} {row.unit}
                           </span>
                         </div>
-                        <div className="pt-1 mt-1 border-t border-[var(--hairline)] flex items-center justify-between gap-5 text-[var(--ink)]">
-                          <span>Total:</span>
-                          <span className="font-bold">
+                        <div className="pt-1 mt-1 border-t border-[var(--hairline)] flex items-center justify-between gap-5 text-[var(--ink)] font-semibold">
+                          <span>Total</span>
+                          <span>
                             {row.total} {row.unit}
                           </span>
                         </div>
@@ -202,59 +204,55 @@ export function GraphView({ items }: GraphViewProps) {
                 dataKey="base"
                 stackId="qty"
                 fill="#007AFF"
-                radius={useHorizontalBars ? [4, 0, 0, 4] : [0, 0, 6, 6]}
-                maxBarSize={44}
+                radius={useHorizontalBars ? [3, 0, 0, 3] : [0, 0, 4, 4]}
+                maxBarSize={38}
               />
               <Bar
                 dataKey="noted"
                 stackId="qty"
-                fill="#10B981"
-                radius={useHorizontalBars ? [0, 6, 6, 0] : [6, 6, 0, 0]}
-                maxBarSize={44}
+                fill="#34C759"
+                radius={useHorizontalBars ? [0, 4, 4, 0] : [4, 4, 0, 0]}
+                maxBarSize={38}
               />
             </BarChart>
           </ResponsiveContainer>
         </div>
       </div>
 
-      {/* Sub-Notes Distribution Panel (only renders when sub-notes exist) */}
       {noteDistribution.length > 0 && (
-        <div className="glass-panel rounded-3xl p-4 sm:p-5">
-          <div className="flex items-center justify-between gap-2 mb-3.5">
-            <div className="flex items-center gap-2">
-              <Tag className="h-4 w-4 text-[var(--accent)]" />
-              <h3 className="text-sm font-semibold text-[var(--ink)]">
+        <div className="mac-group rounded-xl p-4 sm:p-5">
+          <div className="flex items-center justify-between gap-2 mb-3">
+            <div className="flex items-center gap-1.5">
+              <Tag aria-hidden="true" className="h-3.5 w-3.5 text-[var(--accent)]" strokeWidth={1.8} />
+              <h2 className="text-[13px] font-semibold text-[var(--ink)]">
                 Sub-Note Breakdown
-              </h3>
+              </h2>
             </div>
             <span className="text-xs font-mono text-[var(--ink-muted)] tabular-nums">
-              <AnimatedBlurNumber value={totalNotedAll} suffix="noted units" />
+              <AnimatedBlurNumber value={totalNotedAll} suffix="noted" />
             </span>
           </div>
 
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5">
+          <div className="divide-y divide-[var(--hairline)]">
             {noteDistribution.map((entry) => {
               const pct =
                 totalNotedAll > 0
                   ? Math.round((entry.quantity / totalNotedAll) * 100)
                   : 0;
               return (
-                <div
-                  key={entry.note}
-                  className="rounded-2xl p-3 bg-slate-900/[0.025] dark:bg-white/[0.035] border border-[var(--hairline)]"
-                >
-                  <div className="flex items-center justify-between gap-2 text-xs mb-2">
+                <div key={entry.note} className="py-2.5 first:pt-0 last:pb-0">
+                  <div className="flex items-center justify-between gap-2 text-xs mb-1.5">
                     <span className="font-medium text-[var(--ink)] truncate">
                       {entry.note}
                     </span>
-                    <span className="font-mono font-semibold text-[var(--ink)] tabular-nums shrink-0">
-                      {entry.quantity} <span className="text-[var(--ink-muted)] font-normal">({pct}%)</span>
+                    <span className="font-mono text-[var(--ink-secondary)] tabular-nums shrink-0">
+                      {entry.quantity} ({pct}%)
                     </span>
                   </div>
-                  <div className="h-1.5 w-full rounded-full bg-slate-900/[0.07] dark:bg-white/[0.09] overflow-hidden">
+                  <div className="h-1.5 w-full rounded-full bg-[var(--surface-subtle)] overflow-hidden">
                     <div
-                      className="h-full rounded-full bg-gradient-to-r from-[#007AFF] to-[#10B981] transition-all duration-300"
-                      style={{ width: `${Math.max(6, pct)}%` }}
+                      className="h-full rounded-full bg-[var(--accent)] transition-[width] duration-300"
+                      style={{ width: `${Math.max(4, pct)}%` }}
                     />
                   </div>
                 </div>

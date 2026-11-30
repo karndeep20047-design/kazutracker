@@ -13,9 +13,8 @@ interface AnimatedBlurNumberProps {
 }
 
 /**
- * iOS-inspired per-digit animated blur counter.
- * Only digits that actually change roll vertically with motion blur & spring settle,
- * while unchanged digits stay crisp and locked in place.
+ * Native iOS / macOS numericText-inspired per-digit blur counter.
+ * Only changing digits roll vertically with soft motion blur & spring settle.
  */
 export function AnimatedBlurNumber({
   value,
@@ -39,8 +38,6 @@ export function AnimatedBlurNumber({
 
   const chars = useMemo(() => {
     const arr = formatted.split("");
-    // Assign stable positional keys from the right (units, tens, hundreds...)
-    // so adding a digit (9 -> 10) doesn't shift existing right-hand slots unnecessarily
     return arr.map((char, idx) => ({
       char,
       slotFromRight: arr.length - 1 - idx,
@@ -49,16 +46,11 @@ export function AnimatedBlurNumber({
   }, [formatted]);
 
   return (
-    <span
-      className={cn(
-        "inline-flex items-baseline tabular-nums select-none",
-        className
-      )}
-    >
+    <span className={cn("inline-flex items-baseline tabular-nums select-none", className)}>
       <span className="sr-only">
         {prefix}
         {formatted}
-        {suffix}
+        {suffix ? ` ${suffix}` : ""}
       </span>
 
       {prefix && (
@@ -71,10 +63,7 @@ export function AnimatedBlurNumber({
         {chars.map(({ char, slotFromRight, isDigit }) => {
           if (!isDigit) {
             return (
-              <span
-                key={`sep-${slotFromRight}`}
-                className="inline-block opacity-75"
-              >
+              <span key={`sep-${slotFromRight}`} className="inline-block opacity-70">
                 {char}
               </span>
             );
@@ -84,7 +73,7 @@ export function AnimatedBlurNumber({
             <span
               key={`slot-${slotFromRight}`}
               className="relative inline-flex justify-center overflow-hidden h-[1.26em] leading-[1.26em] px-[0.05em] -mx-[0.05em]"
-              style={{ minWidth: "0.66em" }}
+              style={{ minWidth: "0.64em" }}
             >
               <AnimatePresence mode="popLayout" initial={false} custom={direction}>
                 <motion.span
@@ -94,10 +83,10 @@ export function AnimatedBlurNumber({
                     prefersReducedMotion
                       ? { opacity: 0 }
                       : {
-                          y: direction > 0 ? "58%" : "-58%",
+                          y: direction > 0 ? "55%" : "-55%",
                           opacity: 0,
-                          filter: "blur(5px)",
-                          scale: 0.88,
+                          filter: "blur(4px)",
+                          scale: 0.9,
                         }
                   }
                   animate={
@@ -114,23 +103,23 @@ export function AnimatedBlurNumber({
                     prefersReducedMotion
                       ? { opacity: 0 }
                       : {
-                          y: direction > 0 ? "-58%" : "58%",
+                          y: direction > 0 ? "-55%" : "55%",
                           opacity: 0,
-                          filter: "blur(5px)",
-                          scale: 0.88,
+                          filter: "blur(4px)",
+                          scale: 0.9,
                         }
                   }
                   transition={
                     prefersReducedMotion
-                      ? { duration: 0.12 }
+                      ? { duration: 0.1 }
                       : {
                           type: "spring",
-                          stiffness: 380,
-                          damping: 29,
-                          mass: 0.72,
+                          stiffness: 400,
+                          damping: 30,
+                          mass: 0.7,
                         }
                   }
-                  className="inline-block will-change-transform"
+                  className="inline-block"
                 >
                   {char}
                 </motion.span>
@@ -141,7 +130,7 @@ export function AnimatedBlurNumber({
       </span>
 
       {suffix && (
-        <span aria-hidden="true" className="ml-1 text-[0.72em] font-medium opacity-70">
+        <span aria-hidden="true" className="ml-1 text-[0.74em] font-normal text-[var(--ink-muted)]">
           {suffix}
         </span>
       )}

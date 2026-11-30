@@ -6,7 +6,6 @@ import {
   BarChart3,
   Clock,
   Columns3,
-  Download,
   FileSpreadsheet,
   FileText,
   List,
@@ -75,99 +74,93 @@ export function OverviewHub({
   const stats = useMemo(() => {
     let totalUnits = 0;
     let notedUnits = 0;
-    let subEntries = 0;
     for (const item of scopedItems) {
       totalUnits += getItemTotal(item);
       notedUnits += getSubTotal(item);
-      subEntries += item.subItems.length;
     }
-    return { totalUnits, notedUnits, subEntries };
+    return { totalUnits, notedUnits };
   }, [scopedItems]);
 
   const badge = activeSession ? getTransferTypeBadgeStyle(activeSession.type) : null;
 
   return (
-    <div className="space-y-4 sm:space-y-5">
-      {/* Header Controls */}
-      <section className="glass-panel rounded-3xl p-4 sm:p-5 space-y-4">
-        <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
+    <div className="space-y-5">
+      {/* Clean macOS Header directly on canvas */}
+      <section className="space-y-4 pb-4 border-b border-[var(--hairline)]">
+        <div className="flex flex-col md:flex-row md:items-center justify-between gap-3">
           <div className="flex items-start sm:items-center gap-3 min-w-0">
             <LiquidButton
               variant="glass"
               size="icon"
               onClick={onBackToCounting}
-              aria-label="Back to counting"
+              aria-label="Back to counting workspace"
               className="shrink-0"
             >
-              <ArrowLeft className="h-4 w-4" />
+              <ArrowLeft aria-hidden="true" className="h-4 w-4" strokeWidth={1.85} />
             </LiquidButton>
 
             <div className="min-w-0">
               <div className="flex flex-wrap items-center gap-2">
-                <h1 className="text-xl sm:text-2xl font-bold tracking-[-0.025em] text-[var(--ink)] truncate">
+                <h1 className="text-[20px] sm:text-[24px] font-semibold tracking-[-0.03em] text-[var(--ink)] leading-tight truncate">
                   {scope === "current"
-                    ? activeSession?.title ?? "Transfer Overview"
+                    ? activeSession?.title ?? "Overview"
                     : "All Saved Transfers"}
                 </h1>
-                {scope === "current" && activeSession && badge && (
-                  <span
-                    className={`inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-xs font-semibold border ${badge.bg} ${badge.text}`}
-                  >
-                    <span className={`h-1.5 w-1.5 rounded-full ${badge.dot}`} />
-                    {getTransferTypeLabel(activeSession.type)}
-                  </span>
-                )}
               </div>
 
-              <div className="flex flex-wrap items-center gap-3 text-xs text-[var(--ink-muted)] mt-1">
-                {scope === "current" && activeSession ? (
-                  <span className="inline-flex items-center gap-1.5 font-mono tabular-nums">
-                    <Clock className="h-3.5 w-3.5" />
-                    {formatDateTime(activeSession.createdAt)}
-                  </span>
+              <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1 text-xs text-[var(--ink-muted)] mt-1">
+                {scope === "current" && activeSession && badge ? (
+                  <>
+                    <span className="inline-flex items-center gap-1.5 font-medium text-[var(--ink-secondary)]">
+                      <span aria-hidden="true" className={`h-2 w-2 rounded-full ${badge.dot}`} />
+                      {getTransferTypeLabel(activeSession.type)}
+                    </span>
+                    <span aria-hidden="true" className="opacity-40">·</span>
+                    <span className="inline-flex items-center gap-1 font-mono tabular-nums">
+                      <Clock aria-hidden="true" className="h-3 w-3 opacity-70" />
+                      {formatDateTime(activeSession.createdAt)}
+                    </span>
+                  </>
                 ) : (
                   <span>{allSessions.length} saved transfer databases</span>
                 )}
-                <span>·</span>
-                <span className="font-mono font-semibold text-[var(--ink-secondary)] tabular-nums">
+                <span aria-hidden="true" className="opacity-40">·</span>
+                <span className="font-mono font-medium text-[var(--ink-secondary)] tabular-nums">
                   <AnimatedBlurNumber value={scopedItems.length} suffix="products" />
                 </span>
-                <span>·</span>
+                <span aria-hidden="true" className="opacity-40">·</span>
                 <span className="font-mono font-semibold text-[var(--accent)] tabular-nums">
-                  <AnimatedBlurNumber value={stats.totalUnits} suffix="total units" />
+                  <AnimatedBlurNumber value={stats.totalUnits} suffix="total" />
                 </span>
               </div>
             </div>
           </div>
 
-          {/* Export & Print Actions */}
-          <div className="flex flex-wrap items-center gap-2">
-            <LiquidButton
-              variant="glass"
-              size="sm"
-              onClick={() => onExportExcel(scope)}
-            >
-              <FileSpreadsheet className="h-3.5 w-3.5 text-emerald-600 dark:text-emerald-400" />
-              Excel (.xlsx)
+          {/* Export & Print Cluster */}
+          <div className="flex flex-wrap items-center gap-1.5">
+            <LiquidButton variant="glass" size="sm" onClick={() => onExportExcel(scope)}>
+              <FileSpreadsheet aria-hidden="true" className="h-3.5 w-3.5 text-emerald-600 dark:text-emerald-400" strokeWidth={1.8} />
+              Excel
             </LiquidButton>
             {scope === "current" && activeSession && (
               <LiquidButton variant="glass" size="sm" onClick={onExportCSV}>
-                <FileText className="h-3.5 w-3.5 text-sky-600 dark:text-sky-400" />
+                <FileText aria-hidden="true" className="h-3.5 w-3.5 text-[var(--accent)]" strokeWidth={1.8} />
                 CSV
               </LiquidButton>
             )}
             <LiquidButton variant="glass" size="sm" onClick={onPrint}>
-              <Printer className="h-3.5 w-3.5" />
+              <Printer aria-hidden="true" className="h-3.5 w-3.5" strokeWidth={1.8} />
               Print
             </LiquidButton>
           </div>
         </div>
 
-        {/* View Switcher & Scope & Search */}
-        <div className="flex flex-col md:flex-row md:items-center justify-between gap-3 pt-3 border-t border-[var(--hairline)]">
+        {/* View Switcher + Scope + Filter Toolbar */}
+        <div className="flex flex-col md:flex-row md:items-center justify-between gap-2.5">
           <div className="overflow-x-auto pb-0.5 -mx-1 px-1">
             <LiquidSegmentedControl<OverviewMode>
               layoutId="overview-mode-pill"
+              ariaLabel="Overview display mode"
               size="sm"
               value={viewMode}
               onChange={setViewMode}
@@ -175,22 +168,22 @@ export function OverviewHub({
                 {
                   value: "graph",
                   label: "Graph",
-                  icon: <BarChart3 className="h-3.5 w-3.5" />,
+                  icon: <BarChart3 className="h-3.5 w-3.5" strokeWidth={1.8} />,
                 },
                 {
                   value: "sheet",
                   label: "Sheet",
-                  icon: <Table2 className="h-3.5 w-3.5" />,
+                  icon: <Table2 className="h-3.5 w-3.5" strokeWidth={1.8} />,
                 },
                 {
                   value: "list_vertical",
                   label: "Vertical",
-                  icon: <List className="h-3.5 w-3.5" />,
+                  icon: <List className="h-3.5 w-3.5" strokeWidth={1.8} />,
                 },
                 {
                   value: "list_horizontal",
                   label: "Horizontal",
-                  icon: <Columns3 className="h-3.5 w-3.5" />,
+                  icon: <Columns3 className="h-3.5 w-3.5" strokeWidth={1.8} />,
                 },
               ]}
             />
@@ -199,23 +192,28 @@ export function OverviewHub({
           <div className="flex flex-wrap items-center gap-2">
             <LiquidSegmentedControl<"current" | "all">
               layoutId="overview-scope-pill"
+              ariaLabel="Overview data scope"
               size="sm"
               value={scope}
               onChange={setScope}
               options={[
-                { value: "current", label: "This Transfer" },
+                { value: "current", label: "Current" },
                 { value: "all", label: "All DBs", badge: allSessions.length },
               ]}
             />
 
             <div className="relative flex-1 sm:flex-none">
-              <Search className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 h-3.5 w-3.5 text-[var(--ink-muted)]" />
+              <Search
+                aria-hidden="true"
+                className="pointer-events-none absolute left-2.5 top-1/2 -translate-y-1/2 h-3.5 w-3.5 text-[var(--ink-muted)]"
+              />
               <input
                 type="search"
+                aria-label="Search products or notes"
                 value={query}
                 onChange={(e) => setQuery(e.target.value)}
-                placeholder="Search products or notes…"
-                className="h-9 w-full sm:w-48 pl-8 pr-3 rounded-xl bg-white/75 dark:bg-slate-900/65 border border-[var(--hairline)] focus:border-[var(--accent)] text-base sm:text-xs text-[var(--ink)] placeholder:text-[var(--ink-muted)] outline-none"
+                placeholder="Search…"
+                className="mac-input h-8 w-full sm:w-44 pl-8 pr-2.5 rounded-lg text-base sm:text-xs"
               />
             </div>
           </div>
@@ -245,19 +243,6 @@ export function OverviewHub({
           sessionNameById={scope === "all" ? sessionNameById : undefined}
         />
       )}
-
-      {/* Subtle footer helper */}
-      <div className="flex items-center justify-between text-xs text-[var(--ink-muted)] px-1">
-        <span>All counts and sub-notes auto-save continuously.</span>
-        <button
-          type="button"
-          onClick={() => onExportExcel(scope)}
-          className="inline-flex items-center gap-1 text-[var(--accent)] hover:underline cursor-pointer font-medium"
-        >
-          <Download className="h-3 w-3" />
-          Download Excel copy
-        </button>
-      </div>
     </div>
   );
 }

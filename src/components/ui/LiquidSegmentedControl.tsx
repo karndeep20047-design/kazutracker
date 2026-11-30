@@ -19,6 +19,7 @@ interface LiquidSegmentedControlProps<T extends string> {
   size?: "sm" | "md";
   className?: string;
   fullWidth?: boolean;
+  ariaLabel?: string;
 }
 
 export function LiquidSegmentedControl<T extends string>({
@@ -29,12 +30,14 @@ export function LiquidSegmentedControl<T extends string>({
   size = "md",
   className,
   fullWidth = false,
+  ariaLabel,
 }: LiquidSegmentedControlProps<T>) {
   return (
     <div
       role="tablist"
+      aria-label={ariaLabel}
       className={cn(
-        "liquid-track relative inline-flex items-center p-1 rounded-2xl gap-0.5",
+        "liquid-track relative inline-flex items-center p-[3px] rounded-[10px] gap-0.5",
         fullWidth && "w-full",
         className
       )}
@@ -49,8 +52,8 @@ export function LiquidSegmentedControl<T extends string>({
             aria-selected={isActive}
             onClick={() => onChange(option.value)}
             className={cn(
-              "relative z-10 inline-flex items-center justify-center gap-1.5 font-medium transition-colors duration-150 cursor-pointer rounded-[12px] active:scale-[0.97]",
-              size === "sm" ? "h-8 px-2.5 text-xs" : "h-9 px-3.5 text-[13px]",
+              "relative z-10 inline-flex items-center justify-center gap-1.5 font-medium transition-colors duration-150 cursor-pointer rounded-[7px] active:scale-[0.98]",
+              size === "sm" ? "h-7 px-2.5 text-xs" : "h-8 px-3 text-[13px]",
               fullWidth && "flex-1",
               isActive
                 ? "text-[var(--ink)]"
@@ -62,22 +65,26 @@ export function LiquidSegmentedControl<T extends string>({
                 layoutId={layoutId}
                 transition={{
                   type: "spring",
-                  stiffness: 430,
-                  damping: 32,
-                  mass: 0.78,
+                  stiffness: 460,
+                  damping: 34,
+                  mass: 0.72,
                 }}
-                className="liquid-pill absolute inset-0 rounded-[12px] -z-10"
+                className="liquid-pill absolute inset-0 rounded-[7px] -z-10"
               />
             )}
-            {option.icon && <span className="shrink-0 opacity-85">{option.icon}</span>}
+            {option.icon && (
+              <span aria-hidden="true" className="shrink-0 opacity-85">
+                {option.icon}
+              </span>
+            )}
             <span className="truncate">{option.label}</span>
             {typeof option.badge === "number" && (
               <span
                 className={cn(
-                  "ml-0.5 inline-flex items-center justify-center rounded-full px-1.5 min-w-[18px] h-[18px] text-[10px] font-semibold tabular-nums",
+                  "ml-0.5 inline-flex items-center justify-center rounded-full px-1.5 min-w-[17px] h-[17px] text-[10px] font-semibold tabular-nums",
                   isActive
-                    ? "bg-slate-900/8 dark:bg-white/15 text-[var(--ink)]"
-                    : "bg-slate-900/5 dark:bg-white/8 text-[var(--ink-muted)]"
+                    ? "bg-black/[0.07] dark:bg-white/15 text-[var(--ink)]"
+                    : "bg-black/[0.04] dark:bg-white/8 text-[var(--ink-muted)]"
                 )}
               >
                 {option.badge}

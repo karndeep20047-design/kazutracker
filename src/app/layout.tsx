@@ -1,13 +1,12 @@
 import type { Metadata, Viewport } from "next";
-import { Plus_Jakarta_Sans, JetBrains_Mono } from "next/font/google";
+import { Inter, JetBrains_Mono } from "next/font/google";
 import { Toaster } from "sonner";
 import "./globals.css";
 
-const jakarta = Plus_Jakarta_Sans({
+const inter = Inter({
   subsets: ["latin"],
-  variable: "--font-jakarta",
+  variable: "--font-inter",
   display: "swap",
-  weight: ["400", "500", "600", "700"],
 });
 
 const jetbrainsMono = JetBrains_Mono({
@@ -18,9 +17,9 @@ const jetbrainsMono = JetBrains_Mono({
 });
 
 export const metadata: Metadata = {
-  title: "StockFlow — Modern Inventory Transfer Tracking",
+  title: "StockFlow — Inventory Transfers",
   description:
-    "Fast, tactile stock-in & transfer counting with live sub-notes, automatic cloud saving, adaptive graph/sheet/list views, and instant Excel/CSV export.",
+    "Clean macOS-style stock-in and transfer counting with live sub-notes, automatic cloud saving, adaptive graph/sheet/list views, and Excel/CSV export.",
 };
 
 export const viewport: Viewport = {
@@ -29,8 +28,8 @@ export const viewport: Viewport = {
   viewportFit: "cover",
   interactiveWidget: "resizes-content",
   themeColor: [
-    { media: "(prefers-color-scheme: light)", color: "#f3f6fb" },
-    { media: "(prefers-color-scheme: dark)", color: "#090d16" },
+    { media: "(prefers-color-scheme: light)", color: "#ffffff" },
+    { media: "(prefers-color-scheme: dark)", color: "#161618" },
   ],
 };
 
@@ -40,14 +39,16 @@ export default function RootLayout({
   children: React.ReactNode;
 }>) {
   return (
-    <html lang="en" className={`${jakarta.variable} ${jetbrainsMono.variable}`} suppressHydrationWarning>
+    <html lang="en" className={`${inter.variable} ${jetbrainsMono.variable}`} suppressHydrationWarning>
       <body className="font-sans antialiased overflow-x-hidden">
-        <div className="ambient-backdrop" aria-hidden="true" />
-        <div className="relative z-10 min-h-[100dvh]">{children}</div>
+        <a href="#main-content" className="skip-link">
+          Skip to main content
+        </a>
+        <div className="min-h-[100dvh]">{children}</div>
         <Toaster
           position="bottom-right"
           toastOptions={{
-            className: "glass-panel !rounded-2xl !text-sm !font-medium",
+            className: "mac-sheet !rounded-xl !text-[13px] !font-medium !text-[var(--ink)]",
           }}
         />
       </body>
