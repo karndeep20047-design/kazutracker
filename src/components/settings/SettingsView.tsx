@@ -17,6 +17,7 @@ import type { DbMode } from "@/hooks/useInventoryStore";
 import { getInitials } from "@/lib/utils";
 import { LiquidButton } from "@/components/ui/LiquidButton";
 import { LiquidSegmentedControl } from "@/components/ui/LiquidSegmentedControl";
+import { MacSelect } from "@/components/ui/MacSelect";
 
 const AVATAR_COLORS = [
   "#007AFF",
@@ -309,18 +310,15 @@ export function SettingsView({
                 Applied automatically to new product entries
               </div>
             </div>
-            <select
+            <MacSelect
               id="default-unit"
+              ariaLabel="Default unit"
               value={profile.defaultUnit}
-              onChange={(e) => onUpdateProfile({ defaultUnit: e.target.value })}
-              className="mac-input h-8 px-2.5 rounded-lg text-base sm:text-xs font-medium cursor-pointer"
-            >
-              {DEFAULT_UNITS.map((u) => (
-                <option key={u} value={u}>
-                  {u}
-                </option>
-              ))}
-            </select>
+              options={DEFAULT_UNITS}
+              onChange={(defaultUnit) => onUpdateProfile({ defaultUnit })}
+              size="sm"
+              align="right"
+            />
           </div>
         </div>
       </section>

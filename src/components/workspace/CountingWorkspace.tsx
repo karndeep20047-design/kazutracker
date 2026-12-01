@@ -30,6 +30,7 @@ import {
   getTransferTypeLabel,
 } from "@/lib/utils";
 import { LiquidButton } from "@/components/ui/LiquidButton";
+import { MacSelect } from "@/components/ui/MacSelect";
 import { AnimatedBlurNumber } from "@/components/ui/AnimatedBlurNumber";
 import { QuantityStepper } from "@/components/ui/QuantityStepper";
 import { ProductRowCard } from "./ProductRowCard";
@@ -355,18 +356,13 @@ export function CountingWorkspace({
 
         <div className="flex flex-col sm:flex-row items-stretch sm:items-center justify-between md:justify-end gap-2">
           <div className="flex items-center justify-between sm:justify-start gap-2">
-            <select
-              aria-label="Product unit"
+            <MacSelect
+              ariaLabel="Product unit"
               value={unit}
-              onChange={(e) => setUnit(e.target.value)}
-              className="mac-input h-11 sm:h-9 px-3 sm:px-2.5 rounded-lg text-base sm:text-xs font-medium cursor-pointer"
-            >
-              {UNIT_OPTIONS.map((u) => (
-                <option key={u} value={u}>
-                  {u}
-                </option>
-              ))}
-            </select>
+              options={UNIT_OPTIONS}
+              onChange={setUnit}
+              size="md"
+            />
 
             <QuantityStepper
               value={initialQty}
